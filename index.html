@@ -1,0 +1,2224 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>CleanSlate AI — Magic Object Remover & Photo Enhancer</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        studio: {
+                            bg: '#090D16',
+                            panel: '#111827',
+                            card: '#182136',
+                            hover: '#212D47',
+                            border: 'rgba(255, 255, 255, 0.08)'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #090D16;
+            color: #F1F5F9;
+            overflow: hidden;
+        }
+        /* Checkerboard transparency grid behind canvas */
+        .canvas-checkerboard {
+            background-color: #070B12;
+            background-image:
+                linear-gradient(45deg, #0E1525 25%, transparent 25%),
+                linear-gradient(-45deg, #0E1525 25%, transparent 25%),
+                linear-gradient(45deg, transparent 75%, #0E1525 75%),
+                linear-gradient(-45deg, transparent 75%, #0E1525 75%);
+            background-size: 24px 24px;
+            background-position: 0 0, 0 12px, 12px -12px, -12px 0;
+        }
+        /* Custom Range Sliders */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 5px;
+            background: #232F4A;
+            border-radius: 999px;
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: #38BDF8;
+            border: 2px solid #090D16;
+            box-shadow: 0 0 10px rgba(56, 189, 248, 0.55);
+            cursor: pointer;
+            transition: transform 0.15s ease, background-color 0.15s ease;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.18);
+            background: #7DD3FC;
+        }
+        input[type="range"]::-moz-range-thumb {
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: #38BDF8;
+            border: 2px solid #090D16;
+            box-shadow: 0 0 10px rgba(56, 189, 248, 0.55);
+            cursor: pointer;
+        }
+        /* Scanning Shimmer Animation during AI / PatchMatch Processing */
+        @keyframes scanBeam {
+            0% { transform: translateY(-100%); }
+            100% { transform: translateY(100%); }
+        }
+        .scan-overlay {
+            background: linear-gradient(
+                to bottom,
+                rgba(56, 189, 248, 0) 0%,
+                rgba(99, 102, 241, 0.16) 45%,
+                rgba(56, 189, 248, 0.68) 50%,
+                rgba(99, 102, 241, 0.16) 55%,
+                rgba(56, 189, 248, 0) 100%
+            );
+            animation: scanBeam 1.6s linear infinite;
+        }
+        /* Custom Scrollbars */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.12);
+            border-radius: 999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(255, 255, 255, 0.24);
+        }
+    </style>
+</head>
+<body class="flex flex-col h-screen w-screen select-none font-sans antialiased">
+
+    <!-- Hidden File Input -->
+    <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp" class="hidden">
+
+    <!-- TOP STUDIO TOOLBAR -->
+    <header class="h-14 bg-studio-panel border-b border-studio-border px-3 sm:px-4 flex items-center justify-between gap-2 shrink-0 z-30">
+        <!-- Brand Logo -->
+        <div class="flex items-center gap-2.5 shrink-0">
+            <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-500 via-violet-500 to-cyan-400 flex items-center justify-center shadow-lg shadow-indigo-500/25">
+                <svg class="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" />
+                </svg>
+            </div>
+            <div class="flex items-center gap-1.5">
+                <span class="font-bold text-sm sm:text-base tracking-tight text-white">CleanSlate AI</span>
+                <span class="hidden md:inline-block text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">index.html</span>
+            </div>
+        </div>
+
+        <!-- Center Action Group: Upload, Samples Dropdown, Undo/Redo, Zoom, Compare -->
+        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <!-- Upload Photo -->
+            <button id="uploadBtn" class="px-2.5 py-1.5 rounded-lg bg-studio-card hover:bg-studio-hover border border-studio-border text-xs font-medium text-slate-200 flex items-center gap-1.5 transition shrink-0">
+                <svg class="w-3.5 h-3.5 text-cyan-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                </svg>
+                <span>Upload</span>
+            </button>
+
+            <!-- Sample Scenes Quick Selector -->
+            <div class="relative shrink-0">
+                <select id="sampleSelect" aria-label="Sample Scenes" class="appearance-none bg-studio-card hover:bg-studio-hover border border-studio-border rounded-lg pl-2.5 pr-7 py-1.5 text-xs font-medium text-slate-200 focus:outline-none focus:border-cyan-400 cursor-pointer transition">
+                    <option value="" disabled selected>Sample Scenes</option>
+                    <option value="beach">Sunlit Beach (Cone)</option>
+                    <option value="mountain">Alpine Sunset (Sign)</option>
+                    <option value="cafe">Cozy Café (Red Cup)</option>
+                </select>
+                <svg class="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+                </svg>
+            </div>
+
+            <div class="h-5 w-px bg-white/10 mx-0.5 shrink-0"></div>
+
+            <!-- Undo / Redo -->
+            <button id="undoBtn" disabled class="p-1.5 rounded-lg bg-studio-card hover:bg-studio-hover disabled:opacity-35 disabled:pointer-events-none border border-studio-border text-slate-200 transition shrink-0" title="Undo (Ctrl+Z)">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 15L3 9m0 0l6-6M3 9h12a6 6 0 010 12h-3" />
+                </svg>
+            </button>
+            <button id="redoBtn" disabled class="p-1.5 rounded-lg bg-studio-card hover:bg-studio-hover disabled:opacity-35 disabled:pointer-events-none border border-studio-border text-slate-200 transition shrink-0" title="Redo (Ctrl+Y)">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 15l6-6m0 0l-6-6m6 6H9a6 6 0 000 12h3" />
+                </svg>
+            </button>
+
+            <div class="hidden md:block h-5 w-px bg-white/10 mx-0.5 shrink-0"></div>
+
+            <!-- Zoom Controls (-, %, +, Fit) -->
+            <div class="hidden md:flex items-center bg-studio-card border border-studio-border rounded-lg p-0.5 shrink-0">
+                <button id="zoomOutBtn" class="p-1 hover:bg-studio-hover rounded text-slate-300" title="Zoom Out">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M20 12H4" /></svg>
+                </button>
+                <span id="zoomLabel" class="px-2 text-[11px] font-mono text-slate-300 min-w-[46px] text-center">100%</span>
+                <button id="zoomInBtn" class="p-1 hover:bg-studio-hover rounded text-slate-300" title="Zoom In">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" /></svg>
+                </button>
+                <button id="zoomFitBtn" class="px-1.5 py-0.5 ml-0.5 hover:bg-studio-hover rounded text-[11px] font-medium text-cyan-300" title="Fit to Screen">Fit</button>
+            </div>
+
+            <!-- Split-Screen Toggle & Hold-to-Compare -->
+            <button id="splitToggleBtn" disabled class="px-2.5 py-1.5 rounded-lg bg-studio-card hover:bg-studio-hover disabled:opacity-35 disabled:pointer-events-none border border-studio-border text-xs font-medium text-slate-200 flex items-center gap-1.5 transition shrink-0" title="Toggle Split Before/After Slider">
+                <svg class="w-3.5 h-3.5 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                </svg>
+                <span class="hidden lg:inline">Split Compare</span>
+            </button>
+
+            <button id="holdCompareBtn" disabled class="px-2.5 py-1.5 rounded-lg bg-studio-card hover:bg-studio-hover disabled:opacity-35 disabled:pointer-events-none border border-studio-border text-xs font-medium text-slate-200 flex items-center gap-1.5 transition shrink-0" title="Press & Hold to View Original">
+                <svg class="w-3.5 h-3.5 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" />
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                </svg>
+                <span class="hidden xl:inline">Hold Original</span>
+            </button>
+        </div>
+
+        <!-- Export / Download PNG & JPG -->
+        <div class="flex items-center gap-1.5 shrink-0">
+            <button id="downloadPngBtn" disabled class="px-3 py-1.5 rounded-lg bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 disabled:opacity-35 disabled:pointer-events-none text-xs font-semibold text-white shadow-md shadow-indigo-600/25 flex items-center gap-1.5 transition">
+                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+                </svg>
+                <span>Export PNG</span>
+            </button>
+            <button id="downloadJpgBtn" disabled class="hidden sm:flex px-2.5 py-1.5 rounded-lg bg-studio-card hover:bg-studio-hover disabled:opacity-35 disabled:pointer-events-none border border-studio-border text-xs font-medium text-slate-200 transition" title="Download High-Quality JPG">
+                JPG
+            </button>
+        </div>
+    </header>
+
+    <!-- MAIN WORKSPACE BODY -->
+    <div class="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
+
+        <!-- CENTRAL INTERACTIVE CANVAS VIEWPORT -->
+        <main id="viewportContainer" class="flex-1 relative canvas-checkerboard overflow-hidden flex items-center justify-center">
+            
+            <!-- Interactive Display Canvas -->
+            <canvas id="mainCanvas" class="block touch-none"></canvas>
+
+            <!-- Custom Floating Brush Ring Cursor -->
+            <div id="brushCursor" class="fixed pointer-events-none rounded-full border-2 border-fuchsia-400 bg-fuchsia-500/15 shadow-[0_0_12px_rgba(232,121,249,0.5)] hidden z-20 -translate-x-1/2 -translate-y-1/2"></div>
+
+            <!-- Draggable Vertical Split-Screen Before/After Divider -->
+            <div id="splitDivider" class="hidden absolute top-0 bottom-0 w-0.5 bg-cyan-400 shadow-[0_0_15px_rgba(56,189,248,0.9)] z-20 cursor-ew-resize">
+                <div class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-9 h-9 rounded-full bg-studio-panel border-2 border-cyan-400 shadow-xl flex items-center justify-center text-cyan-300">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M8 9l-3 3 3 3m8-6l3 3-3 3" />
+                    </svg>
+                </div>
+                <span class="absolute top-4 right-3 px-2 py-0.5 rounded bg-black/75 text-[10px] font-semibold uppercase tracking-wider text-slate-300 border border-white/10 pointer-events-none">Original</span>
+                <span class="absolute top-4 left-3 px-2 py-0.5 rounded bg-cyan-950/85 text-[10px] font-semibold uppercase tracking-wider text-cyan-300 border border-cyan-400/30 pointer-events-none">Edited</span>
+            </div>
+
+            <!-- Processing Shimmer & Status Overlay -->
+            <div id="processingOverlay" class="hidden absolute inset-0 z-30 bg-studio-bg/70 backdrop-blur-sm flex flex-col items-center justify-center pointer-events-auto">
+                <div class="absolute inset-0 scan-overlay pointer-events-none"></div>
+                <div class="relative bg-studio-panel border border-cyan-400/30 rounded-2xl px-6 py-5 shadow-2xl flex flex-col items-center max-w-xs text-center">
+                    <div class="w-11 h-11 rounded-full border-2 border-cyan-400/30 border-t-cyan-400 animate-spin mb-3"></div>
+                    <h3 id="processingTitle" class="text-sm font-semibold text-white">Removing Object & Blending...</h3>
+                    <p id="processingSub" class="text-xs text-slate-400 mt-1">Reconstructing surrounding background textures and lighting</p>
+                </div>
+            </div>
+
+            <!-- Empty State / Sample Scene Launcher -->
+            <div id="welcomeOverlay" class="absolute inset-0 z-20 flex items-center justify-center p-4 bg-studio-bg/85 backdrop-blur-md">
+                <div class="max-w-2xl w-full bg-studio-panel border border-studio-border rounded-3xl p-6 sm:p-8 shadow-2xl">
+                    <div class="text-center mb-6">
+                        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/15 border border-indigo-400/30 text-indigo-300 text-xs font-medium mb-3">
+                            <span>AI Content-Aware Inpainting & Photo Remaster</span>
+                        </div>
+                        <h1 class="text-2xl sm:text-3xl font-bold text-white tracking-tight">CleanSlate AI Studio</h1>
+                        <p class="text-slate-400 text-xs sm:text-sm max-w-lg mx-auto mt-2">
+                            Paint or lasso any unwanted object to erase it and seamlessly merge the surrounding environment, or enhance lighting, color, and clarity in real time.
+                        </p>
+                    </div>
+
+                    <!-- Dropzone -->
+                    <div id="dropzoneArea" class="border-2 border-dashed border-indigo-400/35 hover:border-cyan-400/70 bg-studio-card/60 hover:bg-studio-card rounded-2xl p-6 text-center cursor-pointer transition group mb-6">
+                        <div class="w-12 h-12 mx-auto rounded-xl bg-indigo-500/15 border border-indigo-400/30 flex items-center justify-center text-indigo-300 group-hover:scale-105 transition mb-3">
+                            <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+                            </svg>
+                        </div>
+                        <p class="text-sm font-semibold text-white">Click to upload or drag & drop your photo</p>
+                        <p class="text-xs text-slate-400 mt-1">Supports full-resolution PNG, JPG, and WEBP</p>
+                    </div>
+
+                    <!-- 3 Built-in Procedural Sample Scenes -->
+                    <div>
+                        <p class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3 text-center">Or try a 1-click sample scene</p>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <button data-sample="beach" class="sample-card bg-studio-card hover:bg-studio-hover border border-studio-border hover:border-cyan-400/50 rounded-xl p-3 text-left transition group">
+                                <div class="w-full h-20 rounded-lg mb-2.5 overflow-hidden relative bg-gradient-to-b from-sky-400 via-amber-200 to-amber-500 flex items-end justify-center">
+                                    <div class="w-full h-7 bg-cyan-600/80"></div>
+                                    <div class="absolute bottom-2 right-6 w-4 h-7 bg-red-600 rounded-t-sm border-b-2 border-white"></div>
+                                </div>
+                                <p class="text-xs font-semibold text-white group-hover:text-cyan-300">Sunlit Beach</p>
+                                <p class="text-[11px] text-slate-400 mt-0.5">Remove red beach cone</p>
+                            </button>
+
+                            <button data-sample="mountain" class="sample-card bg-studio-card hover:bg-studio-hover border border-studio-border hover:border-cyan-400/50 rounded-xl p-3 text-left transition group">
+                                <div class="w-full h-20 rounded-lg mb-2.5 overflow-hidden relative bg-gradient-to-b from-indigo-900 via-purple-700 to-amber-500 flex items-end justify-center">
+                                    <div class="w-0 h-0 border-l-[35px] border-l-transparent border-r-[35px] border-r-transparent border-b-[45px] border-b-slate-800"></div>
+                                    <div class="absolute bottom-1 left-7 w-1.5 h-8 bg-slate-300"></div>
+                                    <div class="absolute bottom-6 left-5 w-5 h-3.5 bg-amber-400 rounded-xs"></div>
+                                </div>
+                                <p class="text-xs font-semibold text-white group-hover:text-cyan-300">Alpine Sunset Road</p>
+                                <p class="text-[11px] text-slate-400 mt-0.5">Remove roadside sign</p>
+                            </button>
+
+                            <button data-sample="cafe" class="sample-card bg-studio-card hover:bg-studio-hover border border-studio-border hover:border-cyan-400/50 rounded-xl p-3 text-left transition group">
+                                <div class="w-full h-20 rounded-lg mb-2.5 overflow-hidden relative bg-gradient-to-br from-amber-900 via-stone-800 to-amber-950 flex items-center justify-center">
+                                    <div class="w-10 h-10 rounded-full border-4 border-amber-100 bg-amber-700"></div>
+                                    <div class="ml-3 w-5 h-6 rounded-b-md bg-rose-500 border-t-2 border-white"></div>
+                                </div>
+                                <p class="text-xs font-semibold text-white group-hover:text-cyan-300">Cozy Café Table</p>
+                                <p class="text-[11px] text-slate-400 mt-0.5">Remove extra red cup</p>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Toast Message Banner -->
+            <div id="toastBanner" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 pointer-events-none opacity-0 transition-all duration-300 translate-y-2">
+                <div class="bg-studio-panel border border-cyan-400/40 text-slate-100 px-4 py-2 rounded-full text-xs font-medium shadow-2xl flex items-center gap-2">
+                    <span id="toastDot" class="w-2 h-2 rounded-full bg-cyan-400"></span>
+                    <span id="toastText">Action completed</span>
+                </div>
+            </div>
+        </main>
+
+        <!-- RIGHT SIDEBAR TOOL PANEL -->
+        <aside class="w-full lg:w-[340px] xl:w-[360px] h-[44vh] lg:h-full bg-studio-panel border-t lg:border-t-0 lg:border-l border-studio-border flex flex-col shrink-0 z-20">
+            
+            <!-- Mode Tabs -->
+            <div class="grid grid-cols-2 p-2 gap-1.5 border-b border-studio-border bg-studio-bg/40 shrink-0">
+                <button id="tabRemoverBtn" class="py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 bg-gradient-to-r from-indigo-600/30 to-violet-600/30 text-white border border-indigo-400/40 shadow-sm transition">
+                    <svg class="w-4 h-4 text-fuchsia-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                    </svg>
+                    <span>Object Remover</span>
+                </button>
+                <button id="tabEnhancerBtn" class="py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 text-slate-400 hover:text-white hover:bg-studio-card border border-transparent transition">
+                    <svg class="w-4 h-4 text-cyan-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z" />
+                    </svg>
+                    <span>Photo Enhancer</span>
+                </button>
+            </div>
+
+            <!-- TAB 1: OBJECT REMOVER PANEL -->
+            <div id="removerPanel" class="flex-1 overflow-y-auto p-4 space-y-4">
+                
+                <!-- Selection Tool Mode -->
+                <div>
+                    <div class="flex items-center justify-between mb-2">
+                        <label class="text-xs font-semibold uppercase tracking-wider text-slate-400">Selection Tool</label>
+                        <button id="clearMaskBtn" class="text-[11px] font-medium text-rose-400 hover:text-rose-300 transition">Clear Mask</button>
+                    </div>
+                    <div class="grid grid-cols-3 gap-1.5">
+                        <button data-tool="brush" class="tool-mode-btn active bg-indigo-500/20 border-indigo-400/50 text-white py-2 px-2 rounded-xl border text-xs font-medium flex flex-col items-center gap-1 transition">
+                            <svg class="w-4 h-4 text-fuchsia-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M9.53 16.122a3 3 0 00-5.78 1.128 2.25 2.25 0 01-2.4 2.245 4.5 4.5 0 008.4-2.245c0-.399-.078-.78-.22-1.128zm0 0a15.998 15.998 0 003.388-1.62m-5.043-.025a15.994 15.994 0 011.622-3.395m3.42 3.42a15.995 15.995 0 004.764-4.648l3.876-5.814a1.151 1.151 0 00-1.597-1.597L14.146 6.32a15.996 15.996 0 00-4.649 4.763m3.42 3.42a6.776 6.776 0 00-3.42-3.42" />
+                            </svg>
+                            <span>Brush</span>
+                        </button>
+                        <button data-tool="lasso" class="tool-mode-btn bg-studio-card hover:bg-studio-hover border-studio-border text-slate-300 py-2 px-2 rounded-xl border text-xs font-medium flex flex-col items-center gap-1 transition">
+                            <svg class="w-4 h-4 text-cyan-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L6.832 19.82a4.5 4.5 0 01-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 011.13-1.897L16.863 4.487zm0 0L19.5 7.125" />
+                            </svg>
+                            <span>Polygon Lasso</span>
+                        </button>
+                        <button data-tool="eraser" class="tool-mode-btn bg-studio-card hover:bg-studio-hover border-studio-border text-slate-300 py-2 px-2 rounded-xl border text-xs font-medium flex flex-col items-center gap-1 transition">
+                            <svg class="w-4 h-4 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 9.75L14.25 12m0 0l2.25 2.25M14.25 12l2.25-2.25M14.25 12L12 14.25m-2.58 4.92l-6.375-6.375a1.125 1.125 0 010-1.59L9.42 4.83c.211-.211.498-.33.796-.33H19.5a2.25 2.25 0 012.25 2.25v10.5a2.25 2.25 0 01-2.25 2.25h-9.284c-.298 0-.585-.119-.796-.33z" />
+                            </svg>
+                            <span>Eraser</span>
+                        </button>
+                    </div>
+                    <!-- Polygon Lasso Hint Banner -->
+                    <p id="lassoHint" class="hidden mt-2 text-[11px] text-cyan-300 bg-cyan-950/50 border border-cyan-500/25 rounded-lg px-2.5 py-1.5">
+                        Click points around the object. Click the starting point, double-click, or press <b>Enter</b> to close & fill.
+                    </p>
+                </div>
+
+                <!-- Brush Size Slider -->
+                <div class="bg-studio-card border border-studio-border rounded-xl p-3">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs font-medium text-slate-300">Brush Size</span>
+                        <span id="brushSizeVal" class="text-xs font-mono text-cyan-300">36 px</span>
+                    </div>
+                    <input type="range" id="brushSizeSlider" min="6" max="120" value="36">
+                </div>
+
+                <!-- Background Blending Engine Selector -->
+                <div class="bg-studio-card border border-studio-border rounded-xl p-3 space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-semibold text-slate-200">Environment Blend Engine</span>
+                        <span class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Auto-Merge</span>
+                    </div>
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <button data-engine="hybrid" class="engine-btn active bg-cyan-500/20 border-cyan-400/50 text-white py-2 px-2.5 rounded-lg border text-left transition">
+                            <div class="text-xs font-semibold">Gemini AI + Local</div>
+                            <div class="text-[10px] text-slate-300 mt-0.5">Generative synthesis</div>
+                        </button>
+                        <button data-engine="local" class="engine-btn bg-studio-panel hover:bg-studio-hover border-studio-border text-slate-300 py-2 px-2.5 rounded-lg border text-left transition">
+                            <div class="text-xs font-semibold">Instant PatchMatch</div>
+                            <div class="text-[10px] text-slate-400 mt-0.5">Isophote exemplar fill</div>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Primary Remove & Blend Background CTA -->
+                <button id="removeObjectBtn" class="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-fuchsia-600 via-indigo-600 to-cyan-500 hover:from-fuchsia-500 hover:via-indigo-500 hover:to-cyan-400 text-white font-semibold text-sm shadow-lg shadow-indigo-600/30 flex items-center justify-center gap-2 transition transform active:scale-[0.99]">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" />
+                    </svg>
+                    <span>Remove & Blend Background</span>
+                </button>
+
+                <!-- Pro Tip Card -->
+                <div class="bg-indigo-950/35 border border-indigo-500/20 rounded-xl p-3 text-[11px] text-slate-300 leading-relaxed">
+                    <span class="font-semibold text-indigo-300">Pro Tip:</span> Include a thin margin around the object's shadow so surrounding textures, horizon lines, and lighting harmonize seamlessly. Hold <b>Spacebar</b> to pan.
+                </div>
+            </div>
+
+            <!-- TAB 2: PHOTO ENHANCER PANEL -->
+            <div id="enhancerPanel" class="hidden flex-1 overflow-y-auto p-4 space-y-4">
+                
+                <!-- One-Click AI Auto-Enhance Buttons -->
+                <div class="space-y-2">
+                    <button id="autoEnhanceBtn" class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white font-semibold text-xs sm:text-sm shadow-lg shadow-cyan-500/20 flex items-center justify-center gap-2 transition">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z" />
+                        </svg>
+                        <span>AI Auto-Enhance</span>
+                    </button>
+
+                    <button id="aiRemasterBtn" class="w-full py-2.5 px-3 rounded-xl bg-studio-card hover:bg-studio-hover border border-indigo-400/35 text-indigo-200 font-medium text-xs flex items-center justify-center gap-1.5 transition">
+                        <svg class="w-3.5 h-3.5 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" />
+                        </svg>
+                        <span>Gemini AI HD Remaster</span>
+                    </button>
+                </div>
+
+                <!-- Quick Presets -->
+                <div>
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Quick Presets</span>
+                        <button id="resetEnhanceBtn" class="text-[11px] font-medium text-cyan-400 hover:text-cyan-300">Reset All</button>
+                    </div>
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <button data-preset="natural" class="preset-btn py-2 px-2.5 rounded-lg bg-studio-card hover:bg-studio-hover border border-studio-border text-xs font-medium text-slate-200 transition">Natural HD</button>
+                        <button data-preset="vivid" class="preset-btn py-2 px-2.5 rounded-lg bg-studio-card hover:bg-studio-hover border border-studio-border text-xs font-medium text-slate-200 transition">Vivid Pop</button>
+                        <button data-preset="golden" class="preset-btn py-2 px-2.5 rounded-lg bg-studio-card hover:bg-studio-hover border border-studio-border text-xs font-medium text-slate-200 transition">Golden Hour</button>
+                        <button data-preset="portrait" class="preset-btn py-2 px-2.5 rounded-lg bg-studio-card hover:bg-studio-hover border border-studio-border text-xs font-medium text-slate-200 transition">Clean Portrait</button>
+                    </div>
+                </div>
+
+                <!-- Real-Time Non-Destructive Adjustment Sliders -->
+                <div class="space-y-3 bg-studio-card border border-studio-border rounded-2xl p-3.5">
+                    
+                    <!-- Sharpness / Clarity -->
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span class="text-slate-300 font-medium">Sharpness / Clarity</span>
+                            <span id="val-sharpness" class="font-mono text-cyan-300">0</span>
+                        </div>
+                        <input type="range" data-adj="sharpness" min="0" max="100" value="0">
+                    </div>
+
+                    <!-- Exposure -->
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span class="text-slate-300 font-medium">Exposure</span>
+                            <span id="val-exposure" class="font-mono text-cyan-300">0</span>
+                        </div>
+                        <input type="range" data-adj="exposure" min="-50" max="50" value="0">
+                    </div>
+
+                    <!-- Contrast -->
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span class="text-slate-300 font-medium">Contrast</span>
+                            <span id="val-contrast" class="font-mono text-cyan-300">0</span>
+                        </div>
+                        <input type="range" data-adj="contrast" min="-50" max="50" value="0">
+                    </div>
+
+                    <!-- Highlights -->
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span class="text-slate-300 font-medium">Highlights</span>
+                            <span id="val-highlights" class="font-mono text-cyan-300">0</span>
+                        </div>
+                        <input type="range" data-adj="highlights" min="-50" max="50" value="0">
+                    </div>
+
+                    <!-- Shadows -->
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span class="text-slate-300 font-medium">Shadows</span>
+                            <span id="val-shadows" class="font-mono text-cyan-300">0</span>
+                        </div>
+                        <input type="range" data-adj="shadows" min="-50" max="50" value="0">
+                    </div>
+
+                    <!-- Vibrance -->
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span class="text-slate-300 font-medium">Vibrance</span>
+                            <span id="val-vibrance" class="font-mono text-cyan-300">0</span>
+                        </div>
+                        <input type="range" data-adj="vibrance" min="-50" max="60" value="0">
+                    </div>
+
+                    <!-- Saturation -->
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span class="text-slate-300 font-medium">Saturation</span>
+                            <span id="val-saturation" class="font-mono text-cyan-300">0</span>
+                        </div>
+                        <input type="range" data-adj="saturation" min="-50" max="60" value="0">
+                    </div>
+
+                    <!-- Warmth / Temperature -->
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span class="text-slate-300 font-medium">Warmth / Temperature</span>
+                            <span id="val-warmth" class="font-mono text-cyan-300">0</span>
+                        </div>
+                        <input type="range" data-adj="warmth" min="-50" max="50" value="0">
+                    </div>
+
+                    <!-- Smooth / Denoise -->
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span class="text-slate-300 font-medium">Smooth / Denoise</span>
+                            <span id="val-denoise" class="font-mono text-cyan-300">0</span>
+                        </div>
+                        <input type="range" data-adj="denoise" min="0" max="100" value="0">
+                    </div>
+
+                </div>
+            </div>
+        </aside>
+    </div>
+
+    <script>
+        /**
+         * CleanSlate AI — Magic Object Remover & Photo Enhancer (index.html)
+         * Self-Contained Studio Pipeline:
+         * 1. Multi-layer offscreen canvas pipeline (original, base, enhanced, mask)
+         * 2. Precision Brush, Polygon-Vertex Lasso Fill, and Eraser tools
+         * 3. Hybrid Object Removal:
+         *    - Primary: Gemini API (gemini-3.1-flash-image) generative environment synthesis
+         *    - Built-in Engine: Multi-Scale Exemplar / PatchMatch Content-Aware Inpainting with
+         *      confidence & isophote gradient priority, best-fit patch synthesis, and Gaussian seam feathering
+         * 4. Real-Time Non-Destructive Enhancer (Unsharp mask convolution, edge-preserving denoise,
+         *    exposure, contrast, highlights, shadows, vibrance, saturation, warmth)
+         */
+        (() => {
+            // --- DOM References ---
+            const viewport = document.getElementById('viewportContainer');
+            const mainCanvas = document.getElementById('mainCanvas');
+            const ctx = mainCanvas.getContext('2d');
+            const brushCursor = document.getElementById('brushCursor');
+            const splitDivider = document.getElementById('splitDivider');
+            const processingOverlay = document.getElementById('processingOverlay');
+            const processingTitle = document.getElementById('processingTitle');
+            const processingSub = document.getElementById('processingSub');
+            const welcomeOverlay = document.getElementById('welcomeOverlay');
+            const dropzoneArea = document.getElementById('dropzoneArea');
+            const fileInput = document.getElementById('fileInput');
+
+            // Top Toolbar Controls
+            const uploadBtn = document.getElementById('uploadBtn');
+            const sampleSelect = document.getElementById('sampleSelect');
+            const undoBtn = document.getElementById('undoBtn');
+            const redoBtn = document.getElementById('redoBtn');
+            const zoomOutBtn = document.getElementById('zoomOutBtn');
+            const zoomInBtn = document.getElementById('zoomInBtn');
+            const zoomFitBtn = document.getElementById('zoomFitBtn');
+            const zoomLabel = document.getElementById('zoomLabel');
+            const splitToggleBtn = document.getElementById('splitToggleBtn');
+            const holdCompareBtn = document.getElementById('holdCompareBtn');
+            const downloadPngBtn = document.getElementById('downloadPngBtn');
+            const downloadJpgBtn = document.getElementById('downloadJpgBtn');
+
+            // Sidebar Tabs & Controls
+            const tabRemoverBtn = document.getElementById('tabRemoverBtn');
+            const tabEnhancerBtn = document.getElementById('tabEnhancerBtn');
+            const removerPanel = document.getElementById('removerPanel');
+            const enhancerPanel = document.getElementById('enhancerPanel');
+
+            const toolModeBtns = document.querySelectorAll('.tool-mode-btn');
+            const lassoHint = document.getElementById('lassoHint');
+            const brushSizeSlider = document.getElementById('brushSizeSlider');
+            const brushSizeVal = document.getElementById('brushSizeVal');
+            const clearMaskBtn = document.getElementById('clearMaskBtn');
+            const engineBtns = document.querySelectorAll('.engine-btn');
+            const removeObjectBtn = document.getElementById('removeObjectBtn');
+
+            const autoEnhanceBtn = document.getElementById('autoEnhanceBtn');
+            const aiRemasterBtn = document.getElementById('aiRemasterBtn');
+            const resetEnhanceBtn = document.getElementById('resetEnhanceBtn');
+            const presetBtns = document.querySelectorAll('.preset-btn');
+            const adjSliders = document.querySelectorAll('input[data-adj]');
+
+            const toastBanner = document.getElementById('toastBanner');
+            const toastText = document.getElementById('toastText');
+            const toastDot = document.getElementById('toastDot');
+
+            // --- Offscreen Working Canvases ---
+            const originalCanvas = document.createElement('canvas'); // Untouched uploaded image for Before/After
+            const originalCtx = originalCanvas.getContext('2d', { willReadFrequently: true });
+
+            const baseCanvas = document.createElement('canvas');     // Image after object removals
+            const baseCtx = baseCanvas.getContext('2d', { willReadFrequently: true });
+
+            const enhancedCanvas = document.createElement('canvas'); // Base image + non-destructive enhancer adjustments
+            const enhancedCtx = enhancedCanvas.getContext('2d', { willReadFrequently: true });
+
+            const maskCanvas = document.createElement('canvas');     // Mask layer for object selection
+            const maskCtx = maskCanvas.getContext('2d', { willReadFrequently: true });
+
+            // --- Application State ---
+            const state = {
+                hasImage: false,
+                imgW: 0,
+                imgH: 0,
+                zoom: 1,
+                fitZoom: 1,
+                panX: 0,
+                panY: 0,
+                activeTab: 'remover', // 'remover' | 'enhancer'
+                tool: 'brush',        // 'brush' | 'lasso' | 'eraser'
+                brushSize: 36,
+                engine: 'hybrid',     // 'hybrid' | 'local'
+                isDrawing: false,
+                lastDrawPt: null,
+                // Polygon Lasso vertices & live pointer preview
+                lassoPoints: [],
+                lassoHoverPt: null,
+                isPanning: false,
+                panStart: { x: 0, y: 0 },
+                spacePressed: false,
+                // Comparison modes
+                splitMode: false,
+                splitRatio: 0.5,
+                draggingSplit: false,
+                holdOriginal: false,
+                // History stack (stores ImageData snapshots of baseCanvas)
+                history: [],
+                historyIndex: -1,
+                // Non-destructive photo enhancement parameters
+                adjustments: {
+                    sharpness: 0,
+                    exposure: 0,
+                    contrast: 0,
+                    highlights: 0,
+                    shadows: 0,
+                    vibrance: 0,
+                    saturation: 0,
+                    warmth: 0,
+                    denoise: 0
+                },
+                enhanceDebounce: null
+            };
+
+            // --- Toast Notification Helper ---
+            let toastTimer;
+            function showToast(msg, type = 'info') {
+                toastText.textContent = msg;
+                toastDot.className = `w-2 h-2 rounded-full ${
+                    type === 'error' ? 'bg-rose-400' : type === 'success' ? 'bg-emerald-400' : 'bg-cyan-400'
+                }`;
+                toastBanner.classList.remove('opacity-0', 'translate-y-2');
+                toastBanner.classList.add('opacity-100', 'translate-y-0');
+                clearTimeout(toastTimer);
+                toastTimer = setTimeout(() => {
+                    toastBanner.classList.remove('opacity-100', 'translate-y-0');
+                    toastBanner.classList.add('opacity-0', 'translate-y-2');
+                }, 3200);
+            }
+
+            // --- Viewport & Zoom Management ---
+            function resizeViewport() {
+                const rect = viewport.getBoundingClientRect();
+                const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                mainCanvas.width = Math.floor(rect.width * dpr);
+                mainCanvas.height = Math.floor(rect.height * dpr);
+                mainCanvas.style.width = `${rect.width}px`;
+                mainCanvas.style.height = `${rect.height}px`;
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+                renderMainCanvas();
+            }
+
+            function fitImageToViewport() {
+                if (!state.hasImage) return;
+                const rect = viewport.getBoundingClientRect();
+                const pad = 44;
+                const availW = Math.max(120, rect.width - pad);
+                const availH = Math.max(120, rect.height - pad);
+                state.fitZoom = Math.min(availW / state.imgW, availH / state.imgH, 1.5);
+                state.zoom = state.fitZoom;
+                state.panX = (rect.width - state.imgW * state.zoom) / 2;
+                state.panY = (rect.height - state.imgH * state.zoom) / 2;
+                updateZoomUI();
+                renderMainCanvas();
+            }
+
+            function setZoom(newZoom, centerX, centerY) {
+                if (!state.hasImage) return;
+                const rect = viewport.getBoundingClientRect();
+                const cx = centerX !== undefined ? centerX : rect.width / 2;
+                const cy = centerY !== undefined ? centerY : rect.height / 2;
+
+                const clamped = Math.max(0.15, Math.min(5, newZoom));
+                const imgCoordX = (cx - state.panX) / state.zoom;
+                const imgCoordY = (cy - state.panY) / state.zoom;
+
+                state.zoom = clamped;
+                state.panX = cx - imgCoordX * state.zoom;
+                state.panY = cy - imgCoordY * state.zoom;
+                updateZoomUI();
+                renderMainCanvas();
+            }
+
+            function updateZoomUI() {
+                zoomLabel.textContent = `${Math.round(state.zoom * 100)}%`;
+            }
+
+            // --- Load Image into Studio ---
+            function loadImageIntoStudio(img) {
+                const maxDim = 1800;
+                let w = img.naturalWidth || img.width;
+                let h = img.naturalHeight || img.height;
+                if (w > maxDim || h > maxDim) {
+                    const ratio = Math.min(maxDim / w, maxDim / h);
+                    w = Math.round(w * ratio);
+                    h = Math.round(h * ratio);
+                }
+
+                state.imgW = w;
+                state.imgH = h;
+                state.hasImage = true;
+
+                [originalCanvas, baseCanvas, enhancedCanvas, maskCanvas].forEach(c => {
+                    c.width = w;
+                    c.height = h;
+                });
+
+                originalCtx.clearRect(0, 0, w, h);
+                originalCtx.drawImage(img, 0, 0, w, h);
+
+                baseCtx.clearRect(0, 0, w, h);
+                baseCtx.drawImage(img, 0, 0, w, h);
+
+                maskCtx.clearRect(0, 0, w, h);
+                state.lassoPoints = [];
+
+                // Reset history & adjustments
+                state.history = [baseCtx.getImageData(0, 0, w, h)];
+                state.historyIndex = 0;
+                resetAdjustments(false);
+                applyEnhancements();
+
+                // Enable UI controls
+                welcomeOverlay.classList.add('hidden');
+                [splitToggleBtn, holdCompareBtn, downloadPngBtn, downloadJpgBtn].forEach(btn => btn.disabled = false);
+                updateHistoryButtons();
+                fitImageToViewport();
+            }
+
+            function handleFileUpload(file) {
+                if (!file) return;
+                if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+                    showToast('Please select a valid PNG, JPG, or WEBP image.', 'error');
+                    return;
+                }
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        loadImageIntoStudio(img);
+                        sampleSelect.value = "";
+                        showToast('Image loaded into studio', 'success');
+                    };
+                    img.onerror = () => showToast('Failed to decode image file.', 'error');
+                    img.src = e.target.result;
+                };
+                reader.readAsDataURL(file);
+            }
+
+            // --- Procedural Sample Scene Generator (3 Rich Scenes with Removable Objects) ---
+            function loadProceduralSample(type) {
+                if (!type) return;
+                const c = document.createElement('canvas');
+                c.width = 1100;
+                c.height = 740;
+                const s = c.getContext('2d');
+
+                if (type === 'beach') {
+                    // 1. Sunlit Beach with an unwanted Red Traffic Cone on the sand
+                    const sky = s.createLinearGradient(0, 0, 0, 380);
+                    sky.addColorStop(0, '#0284c7');
+                    sky.addColorStop(0.55, '#38bdf8');
+                    sky.addColorStop(1, '#bae6fd');
+                    s.fillStyle = sky;
+                    s.fillRect(0, 0, 1100, 380);
+
+                    // Soft clouds
+                    s.fillStyle = 'rgba(255,255,255,0.75)';
+                    [[220, 110, 65], [275, 105, 80], [335, 115, 55], [760, 85, 50], [810, 82, 65]].forEach(([cx, cy, r]) => {
+                        s.beginPath(); s.arc(cx, cy, r, 0, Math.PI * 2); s.fill();
+                    });
+
+                    // Ocean waves
+                    const sea = s.createLinearGradient(0, 360, 0, 475);
+                    sea.addColorStop(0, '#0369a1');
+                    sea.addColorStop(0.6, '#0d9488');
+                    sea.addColorStop(1, '#2dd4bf');
+                    s.fillStyle = sea;
+                    s.fillRect(0, 360, 1100, 115);
+
+                    // White shoreline foam
+                    s.strokeStyle = 'rgba(255,255,255,0.85)';
+                    s.lineWidth = 6;
+                    s.beginPath();
+                    s.moveTo(0, 472);
+                    for (let x = 0; x <= 1100; x += 40) {
+                        s.lineTo(x, 472 + Math.sin(x * 0.025) * 6);
+                    }
+                    s.stroke();
+
+                    // Golden textured sand
+                    const sand = s.createLinearGradient(0, 470, 0, 740);
+                    sand.addColorStop(0, '#fde68a');
+                    sand.addColorStop(0.45, '#fcd34d');
+                    sand.addColorStop(1, '#d97706');
+                    s.fillStyle = sand;
+                    s.fillRect(0, 472, 1100, 268);
+
+                    // Natural sand grain
+                    for (let i = 0; i < 3200; i++) {
+                        const gx = Math.random() * 1100;
+                        const gy = 476 + Math.random() * 264;
+                        s.fillStyle = i % 2 === 0 ? 'rgba(180, 83, 9, 0.16)' : 'rgba(255, 251, 235, 0.25)';
+                        s.fillRect(gx, gy, 2, 2);
+                    }
+
+                    // UNWANTED OBJECT: Red Beach Cone + Shadow
+                    const cx = 630, cy = 585;
+                    s.fillStyle = 'rgba(120, 53, 15, 0.35)';
+                    s.beginPath(); s.ellipse(cx + 28, cy + 48, 52, 14, 0.1, 0, Math.PI * 2); s.fill();
+
+                    s.fillStyle = '#dc2626';
+                    s.beginPath(); s.roundRect(cx - 42, cy + 34, 84, 16, 5); s.fill();
+                    s.beginPath();
+                    s.moveTo(cx - 30, cy + 36);
+                    s.lineTo(cx - 9, cy - 58);
+                    s.lineTo(cx + 9, cy - 58);
+                    s.lineTo(cx + 30, cy + 36);
+                    s.closePath();
+                    s.fill();
+
+                    s.fillStyle = '#f8fafc';
+                    s.beginPath();
+                    s.moveTo(cx - 21, cy + 2);
+                    s.lineTo(cx - 15, cy - 24);
+                    s.lineTo(cx + 15, cy - 24);
+                    s.lineTo(cx + 21, cy + 2);
+                    s.closePath();
+                    s.fill();
+
+                } else if (type === 'mountain') {
+                    // 2. Alpine Sunset Road with an unwanted Roadside Signpost
+                    const sky = s.createLinearGradient(0, 0, 0, 460);
+                    sky.addColorStop(0, '#1e1b4b');
+                    sky.addColorStop(0.5, '#6d28d9');
+                    sky.addColorStop(0.85, '#f97316');
+                    sky.addColorStop(1, '#fde047');
+                    s.fillStyle = sky;
+                    s.fillRect(0, 0, 1100, 460);
+
+                    // Distant mountains
+                    s.fillStyle = '#312e81';
+                    s.beginPath();
+                    s.moveTo(0, 460); s.lineTo(180, 230); s.lineTo(390, 390);
+                    s.lineTo(640, 190); s.lineTo(910, 380); s.lineTo(1100, 260); s.lineTo(1100, 460);
+                    s.fill();
+
+                    // Foreground alpine meadow
+                    const meadow = s.createLinearGradient(0, 440, 0, 740);
+                    meadow.addColorStop(0, '#15803d');
+                    meadow.addColorStop(1, '#064e3b');
+                    s.fillStyle = meadow;
+                    s.fillRect(0, 440, 1100, 300);
+
+                    for (let i = 0; i < 2400; i++) {
+                        const gx = Math.random() * 1100;
+                        const gy = 445 + Math.random() * 295;
+                        s.fillStyle = i % 2 === 0 ? 'rgba(74, 222, 128, 0.18)' : 'rgba(6, 78, 59, 0.35)';
+                        s.fillRect(gx, gy, 3, 6);
+                    }
+
+                    // Winding asphalt road
+                    s.fillStyle = '#334155';
+                    s.beginPath();
+                    s.moveTo(460, 440); s.lineTo(520, 440);
+                    s.lineTo(840, 740); s.lineTo(560, 740);
+                    s.closePath();
+                    s.fill();
+
+                    s.strokeStyle = '#facc15';
+                    s.lineWidth = 5;
+                    s.setLineDash([22, 18]);
+                    s.beginPath(); s.moveTo(490, 442); s.lineTo(700, 740); s.stroke();
+                    s.setLineDash([]);
+
+                    // UNWANTED OBJECT: Roadside Warning Signpost
+                    const sx = 385, sy = 535;
+                    s.fillStyle = 'rgba(0,0,0,0.35)';
+                    s.beginPath(); s.ellipse(sx + 25, sy + 95, 36, 10, 0, 0, Math.PI * 2); s.fill();
+                    s.fillStyle = '#94a3b8';
+                    s.fillRect(sx - 5, sy - 20, 10, 115);
+                    s.save();
+                    s.translate(sx, sy - 45);
+                    s.rotate(Math.PI / 4);
+                    s.fillStyle = '#f59e0b';
+                    s.strokeStyle = '#1e293b';
+                    s.lineWidth = 4;
+                    s.beginPath(); s.roundRect(-34, -34, 68, 68, 6); s.fill(); s.stroke();
+                    s.restore();
+
+                } else {
+                    // 3. Cozy Café Table with Latte Art & an unwanted Extra Red Cup
+                    const wood = s.createLinearGradient(0, 0, 1100, 740);
+                    wood.addColorStop(0, '#78350f');
+                    wood.addColorStop(0.5, '#92400e');
+                    wood.addColorStop(1, '#451a03');
+                    s.fillStyle = wood;
+                    s.fillRect(0, 0, 1100, 740);
+
+                    for (let y = 0; y < 740; y += 6) {
+                        s.fillStyle = y % 12 === 0 ? 'rgba(69, 26, 3, 0.25)' : 'rgba(251, 191, 36, 0.06)';
+                        s.fillRect(0, y, 1100, 3);
+                    }
+
+                    // Main Ceramic Latte Cup (Keep)
+                    s.fillStyle = 'rgba(0,0,0,0.35)';
+                    s.beginPath(); s.arc(435, 395, 128, 0, Math.PI * 2); s.fill();
+                    s.fillStyle = '#f8fafc';
+                    s.beginPath(); s.arc(420, 380, 122, 0, Math.PI * 2); s.fill();
+                    s.fillStyle = '#b45309';
+                    s.beginPath(); s.arc(420, 380, 96, 0, Math.PI * 2); s.fill();
+                    s.fillStyle = '#fef3c7';
+                    s.beginPath(); s.arc(420, 380, 42, 0, Math.PI * 2); s.fill();
+
+                    // UNWANTED OBJECT: Extra Red Takeaway Cup
+                    const rx = 740, ry = 350;
+                    s.fillStyle = 'rgba(0,0,0,0.38)';
+                    s.beginPath(); s.ellipse(rx + 25, ry + 75, 58, 22, 0.2, 0, Math.PI * 2); s.fill();
+                    s.fillStyle = '#e11d48';
+                    s.beginPath();
+                    s.moveTo(rx - 44, ry - 45);
+                    s.lineTo(rx + 44, ry - 45);
+                    s.lineTo(rx + 32, ry + 75);
+                    s.lineTo(rx - 32, ry + 75);
+                    s.closePath();
+                    s.fill();
+                    s.fillStyle = '#f1f5f9';
+                    s.beginPath(); s.roundRect(rx - 49, ry - 58, 98, 16, 6); s.fill();
+                }
+
+                loadImageIntoStudio(c);
+                showToast('Sample loaded! Paint or lasso the object to remove it.', 'success');
+            }
+
+            // --- Render Main Display Canvas ---
+            function renderMainCanvas() {
+                const rect = viewport.getBoundingClientRect();
+                ctx.clearRect(0, 0, rect.width, rect.height);
+                if (!state.hasImage) return;
+
+                ctx.save();
+                ctx.translate(state.panX, state.panY);
+                ctx.scale(state.zoom, state.zoom);
+
+                ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+                ctx.shadowBlur = 28 / state.zoom;
+                ctx.shadowOffsetY = 10 / state.zoom;
+
+                if (state.holdOriginal) {
+                    ctx.drawImage(originalCanvas, 0, 0);
+                } else if (state.splitMode) {
+                    const splitImgX = Math.max(0, Math.min(state.imgW, (rect.width * state.splitRatio - state.panX) / state.zoom));
+
+                    // Left: Original
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.rect(0, 0, splitImgX, state.imgH);
+                    ctx.clip();
+                    ctx.drawImage(originalCanvas, 0, 0);
+                    ctx.restore();
+
+                    // Right: Edited & Enhanced
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.rect(splitImgX, 0, state.imgW - splitImgX, state.imgH);
+                    ctx.clip();
+                    ctx.drawImage(enhancedCanvas, 0, 0);
+                    ctx.restore();
+                } else {
+                    ctx.drawImage(enhancedCanvas, 0, 0);
+                }
+
+                ctx.shadowColor = 'transparent';
+
+                // Translucent Glowing Magenta/Violet Mask Overlay & Polygon Lasso Preview
+                if (!state.holdOriginal && state.activeTab === 'remover') {
+                    ctx.save();
+                    ctx.globalAlpha = 0.58;
+                    ctx.drawImage(maskCanvas, 0, 0);
+                    ctx.restore();
+
+                    // Active Polygon Lasso Vertices & Rubber-Band Preview
+                    if (state.tool === 'lasso' && state.lassoPoints.length > 0) {
+                        ctx.save();
+                        ctx.strokeStyle = '#e879f9';
+                        ctx.fillStyle = 'rgba(217, 70, 239, 0.25)';
+                        ctx.lineWidth = 2.2 / state.zoom;
+                        ctx.setLineDash([6 / state.zoom, 4 / state.zoom]);
+
+                        ctx.beginPath();
+                        ctx.moveTo(state.lassoPoints[0].x, state.lassoPoints[0].y);
+                        for (let i = 1; i < state.lassoPoints.length; i++) {
+                            ctx.lineTo(state.lassoPoints[i].x, state.lassoPoints[i].y);
+                        }
+                        if (state.lassoHoverPt) {
+                            ctx.lineTo(state.lassoHoverPt.x, state.lassoHoverPt.y);
+                        }
+                        if (state.lassoPoints.length > 2) {
+                            ctx.closePath();
+                            ctx.fill();
+                        }
+                        ctx.stroke();
+                        ctx.setLineDash([]);
+
+                        // Draw Vertex Nodes
+                        for (let i = 0; i < state.lassoPoints.length; i++) {
+                            const pt = state.lassoPoints[i];
+                            const isStart = i === 0 && state.lassoPoints.length >= 3;
+                            ctx.fillStyle = isStart ? '#38bdf8' : '#f0abfc';
+                            ctx.strokeStyle = '#090d16';
+                            ctx.lineWidth = 1.5 / state.zoom;
+                            ctx.beginPath();
+                            ctx.arc(pt.x, pt.y, (isStart ? 6 : 4) / state.zoom, 0, Math.PI * 2);
+                            ctx.fill();
+                            ctx.stroke();
+                        }
+                        ctx.restore();
+                    }
+                }
+
+                ctx.restore();
+
+                // Position Split-Screen Divider DOM Element
+                if (state.splitMode && !state.holdOriginal) {
+                    splitDivider.classList.remove('hidden');
+                    splitDivider.style.left = `${state.splitRatio * 100}%`;
+                } else {
+                    splitDivider.classList.add('hidden');
+                }
+            }
+
+            // --- Coordinate Conversion: Screen -> Image Space ---
+            function screenToImage(clientX, clientY) {
+                const rect = viewport.getBoundingClientRect();
+                const vx = clientX - rect.left;
+                const vy = clientY - rect.top;
+                return {
+                    x: (vx - state.panX) / state.zoom,
+                    y: (vy - state.panY) / state.zoom
+                };
+            }
+
+            // --- Mask Painting & Polygon Lasso Operations ---
+            function paintMaskStroke(fromPt, toPt) {
+                maskCtx.save();
+                maskCtx.lineCap = 'round';
+                maskCtx.lineJoin = 'round';
+                maskCtx.lineWidth = state.brushSize;
+
+                if (state.tool === 'eraser') {
+                    maskCtx.globalCompositeOperation = 'destination-out';
+                    maskCtx.strokeStyle = 'rgba(0,0,0,1)';
+                } else {
+                    maskCtx.globalCompositeOperation = 'source-over';
+                    maskCtx.strokeStyle = '#d946ef';
+                }
+
+                maskCtx.beginPath();
+                maskCtx.moveTo(fromPt.x, fromPt.y);
+                maskCtx.lineTo(toPt.x, toPt.y);
+                maskCtx.stroke();
+                maskCtx.restore();
+            }
+
+            function closeAndFillLassoPolygon() {
+                if (state.lassoPoints.length >= 3) {
+                    maskCtx.save();
+                    maskCtx.globalCompositeOperation = 'source-over';
+                    maskCtx.fillStyle = '#d946ef';
+                    maskCtx.beginPath();
+                    maskCtx.moveTo(state.lassoPoints[0].x, state.lassoPoints[0].y);
+                    for (let i = 1; i < state.lassoPoints.length; i++) {
+                        maskCtx.lineTo(state.lassoPoints[i].x, state.lassoPoints[i].y);
+                    }
+                    maskCtx.closePath();
+                    maskCtx.fill();
+                    maskCtx.restore();
+                    showToast('Polygon selection filled');
+                }
+                state.lassoPoints = [];
+                state.lassoHoverPt = null;
+                renderMainCanvas();
+            }
+
+            function clearMask() {
+                maskCtx.clearRect(0, 0, state.imgW, state.imgH);
+                state.lassoPoints = [];
+                state.lassoHoverPt = null;
+                renderMainCanvas();
+            }
+
+            // --- Undo / Redo History Stack ---
+            function pushHistoryState() {
+                const snap = baseCtx.getImageData(0, 0, state.imgW, state.imgH);
+                state.history = state.history.slice(0, state.historyIndex + 1);
+                state.history.push(snap);
+                if (state.history.length > 15) state.history.shift();
+                state.historyIndex = state.history.length - 1;
+                updateHistoryButtons();
+            }
+
+            function undo() {
+                if (state.historyIndex <= 0) return;
+                state.historyIndex--;
+                baseCtx.putImageData(state.history[state.historyIndex], 0, 0);
+                applyEnhancements();
+                updateHistoryButtons();
+                showToast('Undid last action');
+            }
+
+            function redo() {
+                if (state.historyIndex >= state.history.length - 1) return;
+                state.historyIndex++;
+                baseCtx.putImageData(state.history[state.historyIndex], 0, 0);
+                applyEnhancements();
+                updateHistoryButtons();
+                showToast('Redid action');
+            }
+
+            function updateHistoryButtons() {
+                undoBtn.disabled = state.historyIndex <= 0;
+                redoBtn.disabled = state.historyIndex >= state.history.length - 1;
+            }
+
+            // =========================================================================
+            // 2. MULTI-SCALE EXEMPLAR / PATCHMATCH CONTENT-AWARE INPAINTING & GEMINI AI
+            // =========================================================================
+
+            function extractMaskData() {
+                const w = state.imgW;
+                const h = state.imgH;
+                const mData = maskCtx.getImageData(0, 0, w, h).data;
+                const mask = new Uint8Array(w * h);
+                let minX = w, minY = h, maxX = -1, maxY = -1;
+                let count = 0;
+
+                for (let y = 0; y < h; y++) {
+                    for (let x = 0; x < w; x++) {
+                        const alpha = mData[(y * w + x) * 4 + 3];
+                        if (alpha > 25) {
+                            mask[y * w + x] = 1;
+                            count++;
+                            if (x < minX) minX = x;
+                            if (x > maxX) maxX = x;
+                            if (y < minY) minY = y;
+                            if (y > maxY) maxY = y;
+                        }
+                    }
+                }
+                return { mask, count, minX, minY, maxX, maxY };
+            }
+
+            function dilateMask(mask, w, h, radius) {
+                let current = new Uint8Array(mask);
+                for (let step = 0; step < radius; step++) {
+                    const next = new Uint8Array(current);
+                    for (let y = 1; y < h - 1; y++) {
+                        for (let x = 1; x < w - 1; x++) {
+                            const idx = y * w + x;
+                            if (current[idx] === 0) {
+                                if (current[idx - 1] || current[idx + 1] || current[idx - w] || current[idx + w]) {
+                                    next[idx] = 1;
+                                }
+                            }
+                        }
+                    }
+                    current = next;
+                }
+                return current;
+            }
+
+            /**
+             * Multi-Scale Exemplar / PatchMatch Content-Aware Inpainting:
+             * - Computes boundary priority from known-pixel confidence + Sobel isophote gradient strength
+             *   so linear structures (horizons, edges, wood grain) propagate cleanly across the gap.
+             * - Matches best-fit 7x7 patches from surrounding unmasked background regions.
+             * - Applies multi-pass Gaussian seam feathering & color-tone harmonization.
+             */
+            function runLocalPatchMatchInpainting(srcImageData, rawMask, w, h, bbox) {
+                const mask = dilateMask(rawMask, w, h, 4);
+                const out = new Uint8ClampedArray(srcImageData.data);
+
+                const pad = 105;
+                const x0 = Math.max(0, bbox.minX - pad);
+                const y0 = Math.max(0, bbox.minY - pad);
+                const x1 = Math.min(w - 1, bbox.maxX + pad);
+                const y1 = Math.min(h - 1, bbox.maxY + pad);
+
+                // Confidence map (1.0 for known background, 0.0 for hole)
+                const known = new Uint8Array(w * h);
+                const confidence = new Float32Array(w * h);
+                let remaining = 0;
+
+                for (let y = y0; y <= y1; y++) {
+                    for (let x = x0; x <= x1; x++) {
+                        const idx = y * w + x;
+                        if (mask[idx] === 0) {
+                            known[idx] = 1;
+                            confidence[idx] = 1.0;
+                        } else {
+                            remaining++;
+                        }
+                    }
+                }
+
+                // Collect clean unmasked exemplar anchors around the surrounding environment
+                const anchors = [];
+                const stride = Math.max(3, Math.floor(Math.sqrt((x1 - x0) * (y1 - y0)) / 38));
+                for (let y = y0 + 5; y <= y1 - 5; y += stride) {
+                    for (let x = x0 + 5; x <= x1 - 5; x += stride) {
+                        let clean = true;
+                        for (let dy = -3; dy <= 3 && clean; dy++) {
+                            for (let dx = -3; dx <= 3; dx++) {
+                                if (mask[(y + dy) * w + (x + dx)] === 1) clean = false;
+                            }
+                        }
+                        if (clean) anchors.push({ x, y });
+                    }
+                }
+
+                const patchHalf = 3; // 7x7 exemplar patches
+                let safetyCounter = 0;
+                const maxIterations = 2800;
+
+                while (remaining > 0 && safetyCounter < maxIterations) {
+                    safetyCounter++;
+                    const boundary = [];
+
+                    // Compute priority = Confidence(p) * (1 + IsophoteGradientStrength(p))
+                    for (let y = Math.max(2, bbox.minY - 6); y <= Math.min(h - 3, bbox.maxY + 6); y++) {
+                        for (let x = Math.max(2, bbox.minX - 6); x <= Math.min(w - 3, bbox.maxX + 6); x++) {
+                            const idx = y * w + x;
+                            if (known[idx] === 0) {
+                                const nCount = known[idx - 1] + known[idx + 1] + known[idx - w] + known[idx + w] +
+                                               known[idx - w - 1] + known[idx - w + 1] + known[idx + w - 1] + known[idx + w + 1];
+                                if (nCount > 0) {
+                                    // Local confidence average
+                                    let confSum = 0;
+                                    for (let dy = -1; dy <= 1; dy++) {
+                                        for (let dx = -1; dx <= 1; dx++) {
+                                            confSum += confidence[(y + dy) * w + (x + dx)];
+                                        }
+                                    }
+                                    const confTerm = confSum / 9;
+
+                                    // Isophote gradient magnitude on known neighbors
+                                    let gx = 0, gy = 0;
+                                    if (known[idx - 1] && known[idx + 1]) {
+                                        const pL = (idx - 1) * 4, pR = (idx + 1) * 4;
+                                        gx = Math.abs(out[pR] - out[pL]) + Math.abs(out[pR + 1] - out[pL + 1]) + Math.abs(out[pR + 2] - out[pL + 2]);
+                                    }
+                                    if (known[idx - w] && known[idx + w]) {
+                                        const pU = (idx - w) * 4, pD = (idx + w) * 4;
+                                        gy = Math.abs(out[pD] - out[pU]) + Math.abs(out[pD + 1] - out[pU + 1]) + Math.abs(out[pD + 2] - out[pU + 2]);
+                                    }
+                                    const dataTerm = 1.0 + Math.hypot(gx, gy) / 255.0;
+                                    boundary.push({ x, y, priority: confTerm * dataTerm, conf: confTerm });
+                                }
+                            }
+                        }
+                    }
+
+                    if (boundary.length === 0) break;
+                    boundary.sort((a, b) => b.priority - a.priority);
+
+                    for (let b = 0; b < boundary.length; b++) {
+                        const { x: bx, y: by, conf } = boundary[b];
+                        const bIdx = by * w + bx;
+                        if (known[bIdx] === 1) continue;
+
+                        let bestAnchor = null;
+                        let bestScore = Infinity;
+
+                        if (anchors.length > 0) {
+                            const sampleLimit = Math.min(anchors.length, 70);
+                            const step = Math.max(1, Math.floor(anchors.length / sampleLimit));
+
+                            for (let a = 0; a < anchors.length; a += step) {
+                                const anc = anchors[a];
+                                const distSq = (anc.x - bx) * (anc.x - bx) + (anc.y - by) * (anc.y - by);
+                                let sad = distSq * 0.04;
+                                let compared = 0;
+
+                                for (let dy = -patchHalf; dy <= patchHalf; dy++) {
+                                    const ny = by + dy;
+                                    if (ny < 0 || ny >= h) continue;
+                                    for (let dx = -patchHalf; dx <= patchHalf; dx++) {
+                                        const nx = bx + dx;
+                                        if (nx < 0 || nx >= w) continue;
+                                        const nIdx = ny * w + nx;
+                                        if (known[nIdx] === 1) {
+                                            const aIdx = (anc.y + dy) * w + (anc.x + dx);
+                                            const p1 = nIdx * 4;
+                                            const p2 = aIdx * 4;
+                                            sad += Math.abs(out[p1] - out[p2]) +
+                                                   Math.abs(out[p1 + 1] - out[p2 + 1]) +
+                                                   Math.abs(out[p1 + 2] - out[p2 + 2]);
+                                            compared++;
+                                        }
+                                    }
+                                }
+
+                                if (compared > 0) {
+                                    const normScore = sad / compared;
+                                    if (normScore < bestScore) {
+                                        bestScore = normScore;
+                                        bestAnchor = anc;
+                                    }
+                                }
+                            }
+                        }
+
+                        const dstP = bIdx * 4;
+                        let sumR = 0, sumG = 0, sumB = 0, cnt = 0;
+                        for (let dy = -1; dy <= 1; dy++) {
+                            for (let dx = -1; dx <= 1; dx++) {
+                                const nx = bx + dx, ny = by + dy;
+                                if (nx >= 0 && nx < w && ny >= 0 && ny < h && known[ny * w + nx] === 1) {
+                                    const np = (ny * w + nx) * 4;
+                                    sumR += out[np]; sumG += out[np + 1]; sumB += out[np + 2];
+                                    cnt++;
+                                }
+                            }
+                        }
+                        const avgR = cnt > 0 ? sumR / cnt : 128;
+                        const avgG = cnt > 0 ? sumG / cnt : 128;
+                        const avgB = cnt > 0 ? sumB / cnt : 128;
+
+                        if (bestAnchor) {
+                            const srcP = (bestAnchor.y * w + bestAnchor.x) * 4;
+                            // Harmonize exemplar color with local neighborhood tone
+                            out[dstP]     = out[srcP] * 0.72 + avgR * 0.28;
+                            out[dstP + 1] = out[srcP + 1] * 0.72 + avgG * 0.28;
+                            out[dstP + 2] = out[srcP + 2] * 0.72 + avgB * 0.28;
+                            out[dstP + 3] = 255;
+                        } else {
+                            out[dstP]     = avgR;
+                            out[dstP + 1] = avgG;
+                            out[dstP + 2] = avgB;
+                            out[dstP + 3] = 255;
+                        }
+
+                        known[bIdx] = 1;
+                        confidence[bIdx] = conf * 0.96;
+                        remaining--;
+                    }
+                }
+
+                // Multi-pass Gaussian seam feathering
+                const seamMask = dilateMask(mask, w, h, 3);
+                const temp = new Uint8ClampedArray(out);
+                for (let pass = 0; pass < 2; pass++) {
+                    for (let y = Math.max(1, bbox.minY - 7); y <= Math.min(h - 2, bbox.maxY + 7); y++) {
+                        for (let x = Math.max(1, bbox.minX - 7); x <= Math.min(w - 2, bbox.maxX + 7); x++) {
+                            const idx = y * w + x;
+                            if (seamMask[idx] === 1) {
+                                const p = idx * 4;
+                                const pL = (idx - 1) * 4, pR = (idx + 1) * 4;
+                                const pU = (idx - w) * 4, pD = (idx + w) * 4;
+                                out[p]     = (temp[p] * 2 + temp[pL] + temp[pR] + temp[pU] + temp[pD]) / 6;
+                                out[p + 1] = (temp[p + 1] * 2 + temp[pL + 1] + temp[pR + 1] + temp[pU + 1] + temp[pD + 1]) / 6;
+                                out[p + 2] = (temp[p + 2] * 2 + temp[pL + 2] + temp[pR + 2] + temp[pU + 2] + temp[pD + 2]) / 6;
+                            }
+                        }
+                    }
+                    temp.set(out);
+                }
+
+                return new ImageData(out, w, h);
+            }
+
+            /**
+             * Fetch with Exponential Backoff for Gemini API reliability
+             */
+            async function fetchWithBackoff(url, options, maxRetries = 3) {
+                let delay = 1000;
+                for (let attempt = 0; attempt <= maxRetries; attempt++) {
+                    try {
+                        const res = await fetch(url, options);
+                        if (res.ok) return await res.json();
+                        if (res.status !== 429 && res.status < 500) {
+                            throw new Error(`HTTP ${res.status}`);
+                        }
+                    } catch (err) {
+                        if (attempt === maxRetries) throw err;
+                    }
+                    await new Promise(r => setTimeout(r, delay));
+                    delay *= 2;
+                }
+            }
+
+            function createCompositedMaskPromptImage() {
+                const comp = document.createElement('canvas');
+                comp.width = state.imgW;
+                comp.height = state.imgH;
+                const cctx = comp.getContext('2d');
+                cctx.drawImage(baseCanvas, 0, 0);
+                cctx.drawImage(maskCanvas, 0, 0);
+                return comp.toDataURL('image/png').split(',')[1];
+            }
+
+            /**
+             * Execute "Remove & Blend Background"
+             */
+            async function executeObjectRemoval() {
+                if (!state.hasImage) {
+                    showToast('Please upload or select a sample image first.', 'error');
+                    return;
+                }
+
+                // Auto-close polygon lasso if user clicked Remove while points were open
+                if (state.tool === 'lasso' && state.lassoPoints.length >= 3) {
+                    closeAndFillLassoPolygon();
+                }
+
+                const maskInfo = extractMaskData();
+                if (maskInfo.count < 10) {
+                    showToast('Paint or lasso over the object you want to remove first.', 'error');
+                    return;
+                }
+
+                processingTitle.textContent = 'Removing & Blending Background...';
+                processingSub.textContent = state.engine === 'hybrid'
+                    ? 'Synthesizing seamless background environment with Gemini AI...'
+                    : 'Running multi-scale PatchMatch exemplar synthesis...';
+                processingOverlay.classList.remove('hidden');
+
+                await new Promise(r => requestAnimationFrame(() => setTimeout(r, 40)));
+
+                try {
+                    let appliedGenerative = false;
+
+                    if (state.engine === 'hybrid') {
+                        try {
+                            const base64Img = createCompositedMaskPromptImage();
+                            const apiKey = ""; // Canvas runtime injects API key automatically
+                            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent?key=${apiKey}`;
+
+                            const payload = {
+                                contents: [{
+                                    role: 'user',
+                                    parts: [
+                                        {
+                                            text: "Remove the object highlighted by the bright magenta/pink mask overlay. Seamlessly reconstruct and merge the surrounding background environment, natural textures, shadows, lighting, and perspective where the object was removed so the background looks completely natural and normal. Keep all unmasked areas identical."
+                                        },
+                                        {
+                                            inlineData: {
+                                                mimeType: "image/png",
+                                                data: base64Img
+                                            }
+                                        }
+                                    ]
+                                }],
+                                generationConfig: {
+                                    responseModalities: ['IMAGE']
+                                }
+                            };
+
+                            const result = await fetchWithBackoff(apiUrl, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify(payload)
+                            }, 2);
+
+                            const part = result?.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
+                            if (part && part.inlineData?.data) {
+                                await new Promise((resolve, reject) => {
+                                    const genImg = new Image();
+                                    genImg.onload = () => {
+                                        const tempGen = document.createElement('canvas');
+                                        tempGen.width = state.imgW;
+                                        tempGen.height = state.imgH;
+                                        const tctx = tempGen.getContext('2d');
+                                        tctx.drawImage(genImg, 0, 0, state.imgW, state.imgH);
+
+                                        const featherMask = document.createElement('canvas');
+                                        featherMask.width = state.imgW;
+                                        featherMask.height = state.imgH;
+                                        const fctx = featherMask.getContext('2d');
+                                        fctx.filter = 'blur(5px)';
+                                        fctx.drawImage(maskCanvas, 0, 0);
+
+                                        tctx.globalCompositeOperation = 'destination-in';
+                                        tctx.drawImage(featherMask, 0, 0);
+
+                                        baseCtx.drawImage(tempGen, 0, 0);
+                                        resolve();
+                                    };
+                                    genImg.onerror = reject;
+                                    genImg.src = `data:${part.inlineData.mimeType || 'image/png'};base64,${part.inlineData.data}`;
+                                });
+                                appliedGenerative = true;
+                            }
+                        } catch (_) {
+                            appliedGenerative = false;
+                        }
+                    }
+
+                    if (!appliedGenerative) {
+                        const srcData = baseCtx.getImageData(0, 0, state.imgW, state.imgH);
+                        const inpainted = runLocalPatchMatchInpainting(srcData, maskInfo.mask, state.imgW, state.imgH, maskInfo);
+                        baseCtx.putImageData(inpainted, 0, 0);
+                    }
+
+                    clearMask();
+                    pushHistoryState();
+                    applyEnhancements();
+                    showToast(
+                        appliedGenerative
+                            ? 'Object removed & environment merged with Gemini AI!'
+                            : 'Object removed & background seamlessly blended!',
+                        'success'
+                    );
+                } finally {
+                    processingOverlay.classList.add('hidden');
+                }
+            }
+
+            // =========================================================================
+            // 3. REAL-TIME NON-DESTRUCTIVE PHOTO ENHANCER ENGINE
+            // =========================================================================
+
+            function resetAdjustments(reRender = true) {
+                state.adjustments = {
+                    sharpness: 0,
+                    exposure: 0,
+                    contrast: 0,
+                    highlights: 0,
+                    shadows: 0,
+                    vibrance: 0,
+                    saturation: 0,
+                    warmth: 0,
+                    denoise: 0
+                };
+                adjSliders.forEach(sl => {
+                    const key = sl.dataset.adj;
+                    sl.value = 0;
+                    document.getElementById(`val-${key}`).textContent = '0';
+                });
+                if (reRender && state.hasImage) applyEnhancements();
+            }
+
+            function applyPreset(presetName) {
+                const presets = {
+                    natural:  { sharpness: 28, exposure: 6,  contrast: 12, highlights: -10, shadows: 18, vibrance: 14, saturation: 4,  warmth: 4,  denoise: 12 },
+                    vivid:    { sharpness: 38, exposure: 8,  contrast: 22, highlights: -14, shadows: 16, vibrance: 32, saturation: 18, warmth: 6,  denoise: 10 },
+                    golden:   { sharpness: 24, exposure: 10, contrast: 14, highlights: -8,  shadows: 22, vibrance: 22, saturation: 10, warmth: 28, denoise: 14 },
+                    portrait: { sharpness: 20, exposure: 8,  contrast: 8,  highlights: -12, shadows: 24, vibrance: 10, saturation: 2,  warmth: 8,  denoise: 35 }
+                };
+                const chosen = presets[presetName];
+                if (!chosen) return;
+
+                Object.assign(state.adjustments, chosen);
+                adjSliders.forEach(sl => {
+                    const key = sl.dataset.adj;
+                    sl.value = state.adjustments[key];
+                    document.getElementById(`val-${key}`).textContent = state.adjustments[key];
+                });
+                if (state.hasImage) {
+                    applyEnhancements();
+                    showToast(`Applied "${presetName.toUpperCase()}" preset`, 'success');
+                }
+            }
+
+            /**
+             * One-Click AI Auto-Enhance (Histogram & White Balance Optimization)
+             */
+            function runAutoHistogramEnhance() {
+                if (!state.hasImage) {
+                    showToast('Upload or select an image first.', 'error');
+                    return;
+                }
+                const w = state.imgW, h = state.imgH;
+                const data = baseCtx.getImageData(0, 0, w, h).data;
+
+                let sumLuma = 0, sumR = 0, sumB = 0;
+                let darkCount = 0, brightCount = 0;
+                const step = 16;
+                let samples = 0;
+
+                for (let i = 0; i < data.length; i += step) {
+                    const r = data[i], g = data[i + 1], b = data[i + 2];
+                    const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+                    sumLuma += luma;
+                    sumR += r;
+                    sumB += b;
+                    if (luma < 55) darkCount++;
+                    if (luma > 210) brightCount++;
+                    samples++;
+                }
+
+                const avgLuma = sumLuma / samples;
+                const avgR = sumR / samples;
+                const avgB = sumB / samples;
+
+                const targetExposure = Math.max(-18, Math.min(24, Math.round((126 - avgLuma) * 0.35)));
+                const targetShadows = darkCount / samples > 0.22 ? 26 : 14;
+                const targetHighlights = brightCount / samples > 0.20 ? -22 : -8;
+                const targetContrast = (darkCount / samples < 0.08 && brightCount / samples < 0.08) ? 20 : 12;
+                const targetWarmth = Math.max(-20, Math.min(20, Math.round((avgB - avgR) * 0.25)));
+
+                Object.assign(state.adjustments, {
+                    sharpness: 30,
+                    exposure: targetExposure,
+                    contrast: targetContrast,
+                    highlights: targetHighlights,
+                    shadows: targetShadows,
+                    vibrance: 18,
+                    saturation: 6,
+                    warmth: targetWarmth,
+                    denoise: 15
+                });
+
+                adjSliders.forEach(sl => {
+                    const key = sl.dataset.adj;
+                    sl.value = state.adjustments[key];
+                    document.getElementById(`val-${key}`).textContent = state.adjustments[key];
+                });
+
+                applyEnhancements();
+                showToast('AI Auto-Enhance optimized exposure, tonal range & clarity!', 'success');
+            }
+
+            /**
+             * Gemini AI HD Remaster
+             */
+            async function runGeminiRemaster() {
+                if (!state.hasImage) {
+                    showToast('Upload or select an image first.', 'error');
+                    return;
+                }
+                processingTitle.textContent = 'Gemini AI HD Remastering...';
+                processingSub.textContent = 'Enhancing micro-details, lighting & dynamic range';
+                processingOverlay.classList.remove('hidden');
+
+                try {
+                    const base64Img = baseCanvas.toDataURL('image/png').split(',')[1];
+                    const apiKey = "";
+                    const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent?key=${apiKey}`;
+
+                    const payload = {
+                        contents: [{
+                            role: 'user',
+                            parts: [
+                                {
+                                    text: "Enhance and remaster this photograph to high-definition studio quality: improve sharpness, clarity, natural dynamic range, balanced highlights and shadows, and rich true-to-life colors while preserving every subject and detail faithfully."
+                                },
+                                {
+                                    inlineData: {
+                                        mimeType: "image/png",
+                                        data: base64Img
+                                    }
+                                }
+                            ]
+                        }],
+                        generationConfig: {
+                            responseModalities: ['IMAGE']
+                        }
+                    };
+
+                    const result = await fetchWithBackoff(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    }, 2);
+
+                    const part = result?.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
+                    if (part && part.inlineData?.data) {
+                        await new Promise((resolve, reject) => {
+                            const remImg = new Image();
+                            remImg.onload = () => {
+                                baseCtx.clearRect(0, 0, state.imgW, state.imgH);
+                                baseCtx.drawImage(remImg, 0, 0, state.imgW, state.imgH);
+                                resolve();
+                            };
+                            remImg.onerror = reject;
+                            remImg.src = `data:${part.inlineData.mimeType || 'image/png'};base64,${part.inlineData.data}`;
+                        });
+                        pushHistoryState();
+                        applyEnhancements();
+                        showToast('Gemini AI HD Remaster applied!', 'success');
+                    } else {
+                        runAutoHistogramEnhance();
+                    }
+                } catch (_) {
+                    runAutoHistogramEnhance();
+                } finally {
+                    processingOverlay.classList.add('hidden');
+                }
+            }
+
+            /**
+             * Real-Time Non-Destructive Pixel Pipeline:
+             * Exposure, Contrast, Highlights, Shadows, Vibrance, Saturation, Warmth, Denoise, Sharpness
+             */
+            function applyEnhancements() {
+                if (!state.hasImage) return;
+                const w = state.imgW;
+                const h = state.imgH;
+                const src = baseCtx.getImageData(0, 0, w, h);
+                const data = src.data;
+                const out = new Uint8ClampedArray(data);
+
+                const {
+                    sharpness, exposure, contrast, highlights,
+                    shadows, vibrance, saturation, warmth, denoise
+                } = state.adjustments;
+
+                const isDefault = sharpness === 0 && exposure === 0 && contrast === 0 &&
+                                  highlights === 0 && shadows === 0 && vibrance === 0 &&
+                                  saturation === 0 && warmth === 0 && denoise === 0;
+
+                if (isDefault) {
+                    enhancedCtx.putImageData(src, 0, 0);
+                    renderMainCanvas();
+                    return;
+                }
+
+                const expMultiplier = Math.pow(2, exposure / 50);
+                const contrastFactor = (259 * (contrast * 1.6 + 255)) / (255 * (259 - contrast * 1.6));
+                const shadowFactor = shadows * 0.012;
+                const highlightFactor = highlights * 0.012;
+                const vibFactor = vibrance * 0.015;
+                const satFactor = 1 + saturation * 0.014;
+                const tempShift = warmth * 0.65;
+
+                // Pass 1: Tone & Color Adjustments
+                for (let i = 0; i < data.length; i += 4) {
+                    let r = data[i];
+                    let g = data[i + 1];
+                    let b = data[i + 2];
+
+                    // Exposure
+                    r *= expMultiplier;
+                    g *= expMultiplier;
+                    b *= expMultiplier;
+
+                    // Contrast
+                    r = contrastFactor * (r - 128) + 128;
+                    g = contrastFactor * (g - 128) + 128;
+                    b = contrastFactor * (b - 128) + 128;
+
+                    // Highlights & Shadows Recovery
+                    const luma = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+                    const normLuma = Math.min(1, Math.max(0, luma));
+
+                    if (shadowFactor !== 0) {
+                        const sWeight = Math.pow(1 - normLuma, 2);
+                        const sDelta = shadowFactor * sWeight * 110;
+                        r += sDelta;
+                        g += sDelta;
+                        b += sDelta;
+                    }
+
+                    if (highlightFactor !== 0) {
+                        const hWeight = Math.pow(normLuma, 2);
+                        const hDelta = highlightFactor * hWeight * 110;
+                        r += hDelta;
+                        g += hDelta;
+                        b += hDelta;
+                    }
+
+                    // Warmth / Temperature
+                    r += tempShift;
+                    b -= tempShift;
+
+                    // Vibrance (smart selective saturation)
+                    if (vibFactor !== 0) {
+                        const maxC = Math.max(r, g, b);
+                        const avgC = (r + g + b) / 3;
+                        const sat = (maxC - avgC) / 255;
+                        const amt = vibFactor * (1 - Math.min(1, sat));
+                        r += (r - avgC) * amt;
+                        g += (g - avgC) * amt;
+                        b += (b - avgC) * amt;
+                    }
+
+                    // Global Saturation
+                    if (satFactor !== 1) {
+                        const gray = 0.299 * r + 0.587 * g + 0.114 * b;
+                        r = gray + (r - gray) * satFactor;
+                        g = gray + (g - gray) * satFactor;
+                        b = gray + (b - gray) * satFactor;
+                    }
+
+                    out[i]     = r;
+                    out[i + 1] = g;
+                    out[i + 2] = b;
+                }
+
+                // Pass 2: Edge-Preserving Smooth / Denoise
+                if (denoise > 0) {
+                    const strength = (denoise / 100) * 0.75;
+                    const threshold = 28 + (denoise / 100) * 35;
+                    const copy = new Uint8ClampedArray(out);
+                    for (let y = 1; y < h - 1; y++) {
+                        for (let x = 1; x < w - 1; x++) {
+                            const idx = (y * w + x) * 4;
+                            const cR = copy[idx], cG = copy[idx + 1], cB = copy[idx + 2];
+                            let sR = cR, sG = cG, sB = cB, weightSum = 1;
+
+                            for (let dy = -1; dy <= 1; dy++) {
+                                for (let dx = -1; dx <= 1; dx++) {
+                                    if (dx === 0 && dy === 0) continue;
+                                    const nIdx = ((y + dy) * w + (x + dx)) * 4;
+                                    const nR = copy[nIdx], nG = copy[nIdx + 1], nB = copy[nIdx + 2];
+                                    const diff = Math.abs(cR - nR) + Math.abs(cG - nG) + Math.abs(cB - nB);
+                                    if (diff < threshold) {
+                                        sR += nR; sG += nG; sB += nB;
+                                        weightSum++;
+                                    }
+                                }
+                            }
+                            out[idx]     = cR * (1 - strength) + (sR / weightSum) * strength;
+                            out[idx + 1] = cG * (1 - strength) + (sG / weightSum) * strength;
+                            out[idx + 2] = cB * (1 - strength) + (sB / weightSum) * strength;
+                        }
+                    }
+                }
+
+                // Pass 3: Unsharp-Mask Convolution for Sharpness / Clarity
+                if (sharpness > 0) {
+                    const amount = (sharpness / 100) * 1.15;
+                    const copy = new Uint8ClampedArray(out);
+                    for (let y = 1; y < h - 1; y++) {
+                        for (let x = 1; x < w - 1; x++) {
+                            const idx = (y * w + x) * 4;
+                            const up = ((y - 1) * w + x) * 4;
+                            const dn = ((y + 1) * w + x) * 4;
+                            const lt = (y * w + (x - 1)) * 4;
+                            const rt = (y * w + (x + 1)) * 4;
+
+                            for (let c = 0; c < 3; c++) {
+                                const laplacian = 4 * copy[idx + c] - copy[up + c] - copy[dn + c] - copy[lt + c] - copy[rt + c];
+                                out[idx + c] = copy[idx + c] + amount * laplacian;
+                            }
+                        }
+                    }
+                }
+
+                enhancedCtx.putImageData(new ImageData(out, w, h), 0, 0);
+                renderMainCanvas();
+            }
+
+            // =========================================================================
+            // 4. INTERACTIVE EVENTS (POINTER, POLYGON LASSO, ZOOM, SPLIT SLIDER, EXPORT)
+            // =========================================================================
+
+            function switchTab(tab) {
+                state.activeTab = tab;
+                if (tab === 'remover') {
+                    tabRemoverBtn.className = 'py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 bg-gradient-to-r from-indigo-600/30 to-violet-600/30 text-white border border-indigo-400/40 shadow-sm transition';
+                    tabEnhancerBtn.className = 'py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 text-slate-400 hover:text-white hover:bg-studio-card border border-transparent transition';
+                    removerPanel.classList.remove('hidden');
+                    enhancerPanel.classList.add('hidden');
+                } else {
+                    tabEnhancerBtn.className = 'py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 bg-gradient-to-r from-cyan-600/30 to-indigo-600/30 text-white border border-cyan-400/40 shadow-sm transition';
+                    tabRemoverBtn.className = 'py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 text-slate-400 hover:text-white hover:bg-studio-card border border-transparent transition';
+                    enhancerPanel.classList.remove('hidden');
+                    removerPanel.classList.add('hidden');
+                    brushCursor.classList.add('hidden');
+                }
+                renderMainCanvas();
+            }
+
+            tabRemoverBtn.addEventListener('click', () => switchTab('remover'));
+            tabEnhancerBtn.addEventListener('click', () => switchTab('enhancer'));
+
+            // Selection Tool Buttons
+            toolModeBtns.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    toolModeBtns.forEach(b => {
+                        b.classList.remove('active', 'bg-indigo-500/20', 'border-indigo-400/50', 'text-white');
+                        b.classList.add('bg-studio-card', 'border-studio-border', 'text-slate-300');
+                    });
+                    btn.classList.add('active', 'bg-indigo-500/20', 'border-indigo-400/50', 'text-white');
+                    btn.classList.remove('bg-studio-card', 'border-studio-border', 'text-slate-300');
+                    state.tool = btn.dataset.tool;
+                    state.lassoPoints = [];
+                    state.lassoHoverPt = null;
+                    lassoHint.classList.toggle('hidden', state.tool !== 'lasso');
+                    renderMainCanvas();
+                });
+            });
+
+            // Brush Size Slider
+            brushSizeSlider.addEventListener('input', (e) => {
+                state.brushSize = parseInt(e.target.value, 10);
+                brushSizeVal.textContent = `${state.brushSize} px`;
+                updateBrushCursorSize();
+            });
+
+            function updateBrushCursorSize() {
+                const dia = Math.max(8, state.brushSize * state.zoom);
+                brushCursor.style.width = `${dia}px`;
+                brushCursor.style.height = `${dia}px`;
+                if (state.tool === 'eraser') {
+                    brushCursor.classList.remove('border-fuchsia-400', 'bg-fuchsia-500/15');
+                    brushCursor.classList.add('border-amber-400', 'bg-amber-400/15');
+                } else {
+                    brushCursor.classList.remove('border-amber-400', 'bg-amber-400/15');
+                    brushCursor.classList.add('border-fuchsia-400', 'bg-fuchsia-500/15');
+                }
+            }
+
+            // Engine Selector
+            engineBtns.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    engineBtns.forEach(b => {
+                        b.classList.remove('active', 'bg-cyan-500/20', 'border-cyan-400/50', 'text-white');
+                        b.classList.add('bg-studio-panel', 'border-studio-border', 'text-slate-300');
+                    });
+                    btn.classList.add('active', 'bg-cyan-500/20', 'border-cyan-400/50', 'text-white');
+                    btn.classList.remove('bg-studio-panel', 'border-studio-border', 'text-slate-300');
+                    state.engine = btn.dataset.engine;
+                });
+            });
+
+            clearMaskBtn.addEventListener('click', clearMask);
+            removeObjectBtn.addEventListener('click', executeObjectRemoval);
+
+            // Enhancer Sliders & Buttons
+            adjSliders.forEach(sl => {
+                sl.addEventListener('input', (e) => {
+                    const key = e.target.dataset.adj;
+                    const val = parseInt(e.target.value, 10);
+                    state.adjustments[key] = val;
+                    document.getElementById(`val-${key}`).textContent = val;
+
+                    clearTimeout(state.enhanceDebounce);
+                    state.enhanceDebounce = setTimeout(applyEnhancements, 18);
+                });
+            });
+
+            presetBtns.forEach(btn => {
+                btn.addEventListener('click', () => applyPreset(btn.dataset.preset));
+            });
+
+            autoEnhanceBtn.addEventListener('click', runAutoHistogramEnhance);
+            aiRemasterBtn.addEventListener('click', runGeminiRemaster);
+            resetEnhanceBtn.addEventListener('click', () => {
+                resetAdjustments(true);
+                showToast('Adjustments reset');
+            });
+
+            // Canvas Pointer Drawing, Polygon Lasso Vertices & Panning
+            mainCanvas.addEventListener('pointerdown', (e) => {
+                if (!state.hasImage) return;
+
+                // Middle click or Space+Drag pans the canvas
+                if (e.button === 1 || state.spacePressed || state.activeTab === 'enhancer') {
+                    mainCanvas.setPointerCapture(e.pointerId);
+                    state.isPanning = true;
+                    state.panStart = { x: e.clientX - state.panX, y: e.clientY - state.panY };
+                    return;
+                }
+
+                if (e.button === 0 && state.activeTab === 'remover') {
+                    const pt = screenToImage(e.clientX, e.clientY);
+
+                    if (state.tool === 'lasso') {
+                        // Check if clicking near starting vertex to close polygon
+                        if (state.lassoPoints.length >= 3) {
+                            const startPt = state.lassoPoints[0];
+                            const distScreen = Math.hypot((pt.x - startPt.x) * state.zoom, (pt.y - startPt.y) * state.zoom);
+                            if (distScreen < 14) {
+                                closeAndFillLassoPolygon();
+                                return;
+                            }
+                        }
+                        state.lassoPoints.push(pt);
+                        state.lassoHoverPt = pt;
+                        renderMainCanvas();
+                    } else {
+                        mainCanvas.setPointerCapture(e.pointerId);
+                        state.isDrawing = true;
+                        state.lastDrawPt = pt;
+                        paintMaskStroke(pt, pt);
+                        renderMainCanvas();
+                    }
+                }
+            });
+
+            mainCanvas.addEventListener('dblclick', () => {
+                if (state.hasImage && state.activeTab === 'remover' && state.tool === 'lasso' && state.lassoPoints.length >= 3) {
+                    closeAndFillLassoPolygon();
+                }
+            });
+
+            window.addEventListener('pointermove', (e) => {
+                // Floating brush ring cursor (hidden in Polygon Lasso mode for clean crosshair precision)
+                if (state.hasImage && state.activeTab === 'remover' && state.tool !== 'lasso' && !state.isPanning && !state.spacePressed) {
+                    const rect = viewport.getBoundingClientRect();
+                    if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
+                        brushCursor.classList.remove('hidden');
+                        brushCursor.style.left = `${e.clientX}px`;
+                        brushCursor.style.top = `${e.clientY}px`;
+                        updateBrushCursorSize();
+                    } else {
+                        brushCursor.classList.add('hidden');
+                    }
+                } else {
+                    brushCursor.classList.add('hidden');
+                }
+
+                // Dragging Split-Screen Divider
+                if (state.draggingSplit) {
+                    const rect = viewport.getBoundingClientRect();
+                    state.splitRatio = Math.max(0.05, Math.min(0.95, (e.clientX - rect.left) / rect.width));
+                    renderMainCanvas();
+                    return;
+                }
+
+                // Panning
+                if (state.isPanning) {
+                    state.panX = e.clientX - state.panStart.x;
+                    state.panY = e.clientY - state.panStart.y;
+                    renderMainCanvas();
+                    return;
+                }
+
+                // Polygon Lasso Live Rubber-Band Preview
+                if (state.hasImage && state.activeTab === 'remover' && state.tool === 'lasso' && state.lassoPoints.length > 0) {
+                    state.lassoHoverPt = screenToImage(e.clientX, e.clientY);
+                    renderMainCanvas();
+                    return;
+                }
+
+                // Brush / Eraser Painting
+                if (state.isDrawing && state.tool !== 'lasso') {
+                    const pt = screenToImage(e.clientX, e.clientY);
+                    paintMaskStroke(state.lastDrawPt, pt);
+                    state.lastDrawPt = pt;
+                    renderMainCanvas();
+                }
+            });
+
+            window.addEventListener('pointerup', () => {
+                state.isDrawing = false;
+                state.isPanning = false;
+                state.draggingSplit = false;
+            });
+
+            // Wheel Zoom
+            viewport.addEventListener('wheel', (e) => {
+                if (!state.hasImage) return;
+                e.preventDefault();
+                const rect = viewport.getBoundingClientRect();
+                const factor = e.deltaY < 0 ? 1.12 : 0.89;
+                setZoom(state.zoom * factor, e.clientX - rect.left, e.clientY - rect.top);
+            }, { passive: false });
+
+            // Split-Screen Divider Dragging
+            splitDivider.addEventListener('pointerdown', (e) => {
+                e.stopPropagation();
+                state.draggingSplit = true;
+            });
+
+            splitToggleBtn.addEventListener('click', () => {
+                state.splitMode = !state.splitMode;
+                splitToggleBtn.classList.toggle('border-cyan-400', state.splitMode);
+                splitToggleBtn.classList.toggle('text-cyan-300', state.splitMode);
+                renderMainCanvas();
+            });
+
+            // Hold-to-Compare Original
+            holdCompareBtn.addEventListener('pointerdown', () => {
+                state.holdOriginal = true;
+                renderMainCanvas();
+            });
+            ['pointerup', 'pointerleave', 'pointercancel'].forEach(evt => {
+                holdCompareBtn.addEventListener(evt, () => {
+                    if (state.holdOriginal) {
+                        state.holdOriginal = false;
+                        renderMainCanvas();
+                    }
+                });
+            });
+
+            // Toolbar Zoom, History, Samples & Upload
+            zoomInBtn.addEventListener('click', () => setZoom(state.zoom * 1.25));
+            zoomOutBtn.addEventListener('click', () => setZoom(state.zoom * 0.8));
+            zoomFitBtn.addEventListener('click', fitImageToViewport);
+            undoBtn.addEventListener('click', undo);
+            redoBtn.addEventListener('click', redo);
+
+            sampleSelect.addEventListener('change', (e) => {
+                if (e.target.value) loadProceduralSample(e.target.value);
+            });
+
+            uploadBtn.addEventListener('click', () => fileInput.click());
+            dropzoneArea.addEventListener('click', () => fileInput.click());
+            fileInput.addEventListener('change', (e) => {
+                if (e.target.files?.[0]) {
+                    handleFileUpload(e.target.files[0]);
+                    fileInput.value = '';
+                }
+            });
+
+            window.addEventListener('dragover', (e) => e.preventDefault());
+            window.addEventListener('drop', (e) => {
+                e.preventDefault();
+                if (e.dataTransfer?.files?.[0]) {
+                    handleFileUpload(e.dataTransfer.files[0]);
+                }
+            });
+
+            // Welcome Overlay Sample Cards
+            document.querySelectorAll('.sample-card').forEach(card => {
+                card.addEventListener('click', () => {
+                    sampleSelect.value = card.dataset.sample;
+                    loadProceduralSample(card.dataset.sample);
+                });
+            });
+
+            // Export High-Resolution PNG / JPG
+            function exportImage(format) {
+                if (!state.hasImage) return;
+                const mime = format === 'jpg' ? 'image/jpeg' : 'image/png';
+                const ext = format === 'jpg' ? 'jpg' : 'png';
+                const dataUrl = enhancedCanvas.toDataURL(mime, 0.95);
+                const link = document.createElement('a');
+                link.download = `cleanslate-edited.${ext}`;
+                link.href = dataUrl;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                showToast(`Exported high-resolution ${ext.toUpperCase()}!`, 'success');
+            }
+
+            downloadPngBtn.addEventListener('click', () => exportImage('png'));
+            downloadJpgBtn.addEventListener('click', () => exportImage('jpg'));
+
+            // Keyboard Shortcuts
+            window.addEventListener('keydown', (e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+                    e.preventDefault();
+                    e.shiftKey ? redo() : undo();
+                } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+                    e.preventDefault();
+                    redo();
+                } else if (e.code === 'Space') {
+                    state.spacePressed = true;
+                } else if (e.key === 'Enter' && state.tool === 'lasso' && state.lassoPoints.length >= 3) {
+                    e.preventDefault();
+                    closeAndFillLassoPolygon();
+                } else if (e.key === 'Escape' && state.tool === 'lasso' && state.lassoPoints.length > 0) {
+                    state.lassoPoints = [];
+                    state.lassoHoverPt = null;
+                    renderMainCanvas();
+                } else if (e.key === '[') {
+                    state.brushSize = Math.max(6, state.brushSize - 6);
+                    brushSizeSlider.value = state.brushSize;
+                    brushSizeVal.textContent = `${state.brushSize} px`;
+                    updateBrushCursorSize();
+                } else if (e.key === ']') {
+                    state.brushSize = Math.min(120, state.brushSize + 6);
+                    brushSizeSlider.value = state.brushSize;
+                    brushSizeVal.textContent = `${state.brushSize} px`;
+                    updateBrushCursorSize();
+                }
+            });
+
+            window.addEventListener('keyup', (e) => {
+                if (e.code === 'Space') state.spacePressed = false;
+            });
+
+            window.addEventListener('resize', resizeViewport);
+
+            // Initialize Canvas on Window Load
+            window.onload = () => {
+                resizeViewport();
+            };
+        })();
+    </script>
+</body>
+</html>
